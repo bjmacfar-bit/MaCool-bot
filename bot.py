@@ -88,6 +88,7 @@ def format_material(m: Dict, show_job: bool = False) -> str:
 def main_menu_keyboard():
     keyboard = [
         [KeyboardButton("📋 Jobs"), KeyboardButton("🔴 Missing Items")],
+        [KeyboardButton("📝 To Order"), KeyboardButton("🟡 Ordered")],
         [KeyboardButton("➕ New Job"), KeyboardButton("🔍 Search")],
         [KeyboardButton("❓ Help")]
     ]
@@ -234,7 +235,9 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "*MaCool Bot – Help*\n\n"
         "*Buttons:*\n"
         "📋 Jobs – list & manage jobs\n"
-        "🔴 Missing Items – all open materials\n"
+        "🔴 Missing Items – everything still open (needed, ordered, or partial)\n"
+        "📝 To Order – only items that have not been ordered yet, grouped by job\n"
+        "🟡 Ordered – items that have been ordered but not fully received, grouped by job\n"
         "➕ New Job – create a job\n"
         "🔍 Search – find jobs or materials\n\n"
         "*Natural language examples:*\n"
@@ -312,6 +315,80 @@ async def missing_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text += format_material(m) + "\n"
         if len(mats) > 8:
             text += f"   … and {len(mats)-8} more\n"
+        text += "\n"
+
+    if len(text) > 4000:
+        text = text[:3900] + "\n\n… (truncated)"
+
+    await update.message.reply_text(text, parse_mode=ParseMode.MARKDOWN, reply_markup=main_menu_keyboard())
+
+
+async def to_order_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show only materials that have not been ordered yet, grouped by job."""
+    if not await check_access(update):
+        return
+    await ensure_user(update)
+    items = db.get_not_ordered_materials()
+    if not items:
+        await update.message.reply_text(
+            "✅ Nothing left to order! Everything has been ordered or received.",
+            reply_markup=main_menu_keyboard()
+        )
+        return
+
+    # Group by job
+    by_job: Dict[str, List] = {}
+    for m in items:
+        jname = m.get("job_name") or f"Job {m['job_id']}"
+        by_job.setdefault(jname, []).append(m)
+
+    text = f"*📝 To Order* ({len(items)} items)\n\n"
+    for jname, mats in by_job.items():
+        text += f"📁 *{jname}*\n"
+        for m in mats:
+            qty = m.get("quantity_needed") or 0
+            unit = m.get("unit") or "pcs"
+            text += f"  • {m['name']} — {qty} {unit}\n"
+        text += "\n"
+
+    if len(text) > 4000:
+        text = text[:3900] + "\n\n… (truncated)"
+
+    await update.message.reply_text(text, parse_mode=ParseMode.MARKDOWN, reply_markup=main_menu_keyboard())
+
+
+async def ordered_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show materials that have been ordered but not fully received, grouped by job."""
+    if not await check_access(update):
+        return
+    await ensure_user(update)
+    items = db.get_ordered_materials()
+    if not items:
+        await update.message.reply_text(
+            "✅ No open orders. Everything ordered has been received.",
+            reply_markup=main_menu_keyboard()
+        )
+        return
+
+    # Group by job
+    by_job: Dict[str, List] = {}
+    for m in items:
+        jname = m.get("job_name") or f"Job {m['job_id']}"
+        by_job.setdefault(jname, []).append(m)
+
+    text = f"*🟡 Ordered* ({len(items)} items)\n\n"
+    for jname, mats in by_job.items():
+        text += f"📁 *{jname}*\n"
+        for m in mats:
+            qty_ord = m.get("quantity_ordered") or 0
+            qty_rec = m.get("quantity_received") or 0
+            unit = m.get("unit") or "pcs"
+            status = m.get("status")
+            emoji = "🟠" if status == "partial" else "🟡"
+            text += f"  {emoji} {m['name']} — ordered {qty_ord} {unit}"
+            if qty_rec:
+                text += f" (received {qty_rec})"
+            text += "\n"
         text += "\n"
 
     if len(text) > 4000:
@@ -686,6 +763,12 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if lower in ("🔴 missing items", "missing", "missing items", "what's missing"):
         await missing_cmd(update, context)
+        return
+    if lower in ("📝 to order", "to order", "toorder", "not ordered"):
+        await to_order_cmd(update, context)
+        return
+    if lower in ("🟡 ordered", "ordered", "items ordered"):
+        await ordered_cmd(update, context)
         return
     if lower in ("➕ new job", "new job", "newjob"):
         await newjob_cmd(update, context)
@@ -1112,6 +1195,8 @@ def main():
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CommandHandler("jobs", jobs_cmd))
     app.add_handler(CommandHandler("missing", missing_cmd))
+    app.add_handler(CommandHandler("toorder", to_order_cmd))
+    app.add_handler(CommandHandler("ordered", ordered_cmd))
     app.add_handler(CommandHandler("newjob", newjob_cmd))
     app.add_handler(CommandHandler("adduser", adduser_cmd))
     app.add_handler(CommandHandler("removeuser", removeuser_cmd))

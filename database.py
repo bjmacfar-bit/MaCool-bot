@@ -326,6 +326,42 @@ def get_missing_materials(job_id: int = None) -> List[Dict]:
         return results
 
 
+def get_not_ordered_materials() -> List[Dict]:
+    """Return only materials that have not been ordered yet (status = needed)."""
+    with get_db() as db:
+        rows = db.execute("""
+            SELECT m.*, j.name as job_name FROM materials m
+            JOIN jobs j ON m.job_id = j.id
+            WHERE j.status = 'active'
+            ORDER BY j.name, m.name
+        """).fetchall()
+        results = []
+        for r in rows:
+            m = dict(r)
+            m["status"] = compute_status(m)
+            if m["status"] == "needed":
+                results.append(m)
+        return results
+
+
+def get_ordered_materials() -> List[Dict]:
+    """Return materials that have been ordered but not fully received (status = ordered or partial)."""
+    with get_db() as db:
+        rows = db.execute("""
+            SELECT m.*, j.name as job_name FROM materials m
+            JOIN jobs j ON m.job_id = j.id
+            WHERE j.status = 'active'
+            ORDER BY j.name, m.name
+        """).fetchall()
+        results = []
+        for r in rows:
+            m = dict(r)
+            m["status"] = compute_status(m)
+            if m["status"] in ("ordered", "partial"):
+                results.append(m)
+        return results
+
+
 def search_materials(query: str) -> List[Dict]:
     with get_db() as db:
         rows = db.execute("""

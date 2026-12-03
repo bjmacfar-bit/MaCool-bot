@@ -243,9 +243,10 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Received the conduit for the school job\n"
         "• What's still missing on the warehouse?\n"
         "• Show materials for job 8\n\n"
-        "*Photos & Plans:*\n"
-        "Open a job, then send a photo or PDF — it is saved to that job.\n"
-        "Use the 📷 Photos button to see them chronologically or as a slideshow.\n\n"
+        "*Inside a job:*\n"
+        "• ✏️ button next to a material — edit ordered & received quantities\n"
+        "• 🗑 Delete — remove a material from the job\n"
+        "• Send a photo or PDF while the job is open to attach it\n\n"
         "*Commands:*\n"
         "/jobs – list active jobs\n"
         "/missing – show missing items\n"
@@ -387,18 +388,18 @@ async def show_job(update: Update, context: ContextTypes.DEFAULT_TYPE, job_id: i
     ]
 
     # Material quick actions (first few)
-    for m in mats[:5]:
-        if m["status"] != "received":
-            buttons.append([
-                InlineKeyboardButton(
-                    f"🟡 Order: {m['name'][:22]}",
-                    callback_data=f"order:{m['id']}"
-                ),
-                InlineKeyboardButton(
-                    f"🟢 Recv: {m['name'][:18]}",
-                    callback_data=f"recv:{m['id']}"
-                ),
-            ])
+    for m in mats[:6]:
+        name_short = m['name'][:20]
+        buttons.append([
+            InlineKeyboardButton(
+                f"✏️ {name_short}",
+                callback_data=f"editmat:{m['id']}"
+            ),
+            InlineKeyboardButton(
+                f"🗑 Delete",
+                callback_data=f"delmat:{m['id']}"
+            ),
+        ])
 
     msg = update.effective_message
     if update.callback_query:
@@ -496,6 +497,60 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await show_job(update, context, mat["job_id"])
         return
 
+    if data.startswith("editmat:"):
+        mat_id = int(data.split(":")[1])
+        mat = db.get_material(mat_id)
+        if not mat:
+            await query.answer("Material not found")
+            return
+        context.user_data["edit_mat_id"] = mat_id
+        context.user_data["waiting"] = "edit_qty"
+        await query.edit_message_text(
+            f"Editing *{mat['name']}*\n\n"
+            f"Current needed: {mat['quantity_needed']} {mat['unit']}\n"
+            f"Ordered: {mat['quantity_ordered']}\n"
+            f"Received: {mat['quantity_received']}\n\n"
+            "Reply with the new numbers in this format:\n"
+            "`ordered received`\n\n"
+            "Examples:\n"
+            "• `50 0`  (ordered 50, received 0)\n"
+            "• `100 75` (ordered 100, received 75)\n"
+            "• `0 30`  (nothing ordered, 30 received)\n\n"
+            "Or just one number to set both ordered and received to that amount.",
+            parse_mode=ParseMode.MARKDOWN
+        )
+        return
+
+    if data.startswith("delmat:"):
+        mat_id = int(data.split(":")[1])
+        mat = db.get_material(mat_id)
+        if not mat:
+            await query.answer("Material not found")
+            return
+        # Confirm delete
+        buttons = [
+            [
+                InlineKeyboardButton("✅ Yes, delete", callback_data=f"confirmdel:{mat_id}"),
+                InlineKeyboardButton("❌ Cancel", callback_data=f"job:{mat['job_id']}"),
+            ]
+        ]
+        await query.edit_message_text(
+            f"Delete *{mat['name']}* from this job?",
+            parse_mode=ParseMode.MARKDOWN,
+            reply_markup=InlineKeyboardMarkup(buttons)
+        )
+        return
+
+    if data.startswith("confirmdel:"):
+        mat_id = int(data.split(":")[1])
+        mat = db.get_material(mat_id)
+        if mat:
+            job_id = mat["job_id"]
+            db.delete_material(mat_id)
+            await query.answer("Material deleted")
+            await show_job(update, context, job_id)
+        return
+
     if data.startswith("archive:"):
         job_id = int(data.split(":")[1])
         db.update_job(job_id, status="archived")
@@ -579,6 +634,49 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             db.update_job(job_id, name=text)
             await update.message.reply_text(f"✅ Job renamed to *{text}*", parse_mode=ParseMode.MARKDOWN)
             await show_job(update, context, job_id)
+        return
+
+    if waiting == "edit_qty":
+        mat_id = context.user_data.get("edit_mat_id")
+        context.user_data.pop("waiting", None)
+        context.user_data.pop("edit_mat_id", None)
+        if not mat_id:
+            await update.message.reply_text("No material selected.")
+            return
+        mat = db.get_material(mat_id)
+        if not mat:
+            await update.message.reply_text("Material not found.")
+            return
+
+        parts = text.strip().split()
+        try:
+            if len(parts) == 1:
+                ordered = float(parts[0])
+                received = ordered
+            elif len(parts) >= 2:
+                ordered = float(parts[0])
+                received = float(parts[1])
+            else:
+                raise ValueError
+        except ValueError:
+            await update.message.reply_text(
+                "Could not understand the numbers. Try again with format:\n`50 25`",
+                parse_mode=ParseMode.MARKDOWN
+            )
+            return
+
+        db.update_material(
+            mat_id,
+            quantity_ordered=ordered,
+            quantity_received=received,
+            date_ordered=db.utcnow()[:10] if ordered > 0 else None,
+            date_received=db.utcnow()[:10] if received > 0 else None,
+        )
+        await update.message.reply_text(
+            f"✅ Updated *{mat['name']}*\nOrdered: {ordered} | Received: {received}",
+            parse_mode=ParseMode.MARKDOWN
+        )
+        await show_job(update, context, mat["job_id"])
         return
 
     # Button text shortcuts

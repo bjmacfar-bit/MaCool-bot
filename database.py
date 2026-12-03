@@ -3,13 +3,15 @@ Database layer for MaCool Bot - Materials management for electrical contracting 
 Uses aiosqlite for async SQLite access.
 """
 
+import os
 import aiosqlite
 import json
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 from pathlib import Path
 
-DB_PATH = Path(__file__).parent / "macool.db"
+# Use /tmp on Railway (and most cloud hosts) so the database is writable
+DB_PATH = Path(os.getenv("DB_PATH", "/tmp/macool.db"))
 
 
 def utcnow() -> str:

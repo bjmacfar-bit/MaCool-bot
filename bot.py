@@ -96,13 +96,13 @@ def main_menu_keyboard():
 
 async def ensure_user(update: Update):
     user = update.effective_user
-    await db.upsert_user(user.id, user.username, user.first_name)
+    db.upsert_user(user.id, user.username, user.first_name)
     return user
 
 
 async def check_access(update: Update) -> bool:
     user = update.effective_user
-    if not await db.is_allowed(user.id):
+    if not db.is_allowed(user.id):
         await update.effective_message.reply_text(
             "⛔ You are not authorized to use MaCool Bot.\n"
             "Ask an admin to add you with /adduser."
@@ -113,9 +113,9 @@ async def check_access(update: Update) -> bool:
 
 async def ensure_admin_bootstrap(user):
     """Make the first user an admin if no admins exist yet."""
-    admins = await db.get_admins()
+    admins = db.get_admins()
     if not admins:
-        await db.set_user_role(user.id, "admin")
+        db.set_user_role(user.id, "admin")
         logger.info(f"Bootstrap: made user {user.id} ({user.first_name}) an admin")
         return True
     return False
@@ -263,7 +263,7 @@ async def jobs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await check_access(update):
         return
     await ensure_user(update)
-    jobs = await db.list_jobs("active")
+    jobs = db.list_jobs("active")
     if not jobs:
         await update.message.reply_text(
             "No active jobs yet.\nTap *➕ New Job* or type /newjob <name>",
@@ -274,7 +274,7 @@ async def jobs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     buttons = []
     for j in jobs:
-        summary = await db.get_job_summary(j["id"])
+        summary = db.get_job_summary(j["id"])
         label = f"{j['name']}  ({summary['missing']} open)"
         buttons.append([InlineKeyboardButton(label, callback_data=f"job:{j['id']}")])
 
@@ -290,7 +290,7 @@ async def missing_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await check_access(update):
         return
     await ensure_user(update)
-    missing = await db.get_missing_materials()
+    missing = db.get_missing_materials()
     if not missing:
         await update.message.reply_text(
             "✅ Nothing missing! All tracked materials are received.",
@@ -326,7 +326,7 @@ async def newjob_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     args = context.args
     if args:
         name = " ".join(args)
-        job_id = await db.create_job(name, created_by=user.id)
+        job_id = db.create_job(name, created_by=user.id)
         await update.message.reply_text(
             f"✅ Created job *{name}* (ID {job_id})\n\nYou can now add materials to it.",
             parse_mode=ParseMode.MARKDOWN,
@@ -343,7 +343,7 @@ async def newjob_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def show_job(update: Update, context: ContextTypes.DEFAULT_TYPE, job_id: int):
-    job = await db.get_job(job_id)
+    job = db.get_job(job_id)
     if not job:
         await update.effective_message.reply_text("Job not found.")
         return
@@ -351,9 +351,9 @@ async def show_job(update: Update, context: ContextTypes.DEFAULT_TYPE, job_id: i
     # Remember current job so photos/docs can be attached
     context.user_data["current_job_id"] = job_id
 
-    mats = await db.list_materials(job_id)
-    summary = await db.get_job_summary(job_id)
-    file_counts = await db.count_job_files(job_id)
+    mats = db.list_materials(job_id)
+    summary = db.get_job_summary(job_id)
+    file_counts = db.count_job_files(job_id)
 
     text = f"📁 *{job['name']}*  (ID {job_id})\n"
     if job.get("description"):
@@ -421,13 +421,13 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = await ensure_user(update)
 
     if data == "jobs":
-        jobs = await db.list_jobs("active")
+        jobs = db.list_jobs("active")
         if not jobs:
             await query.edit_message_text("No active jobs.")
             return
         buttons = []
         for j in jobs:
-            summary = await db.get_job_summary(j["id"])
+            summary = db.get_job_summary(j["id"])
             label = f"{j['name']}  ({summary['missing']} open)"
             buttons.append([InlineKeyboardButton(label, callback_data=f"job:{j['id']}")])
         buttons.append([InlineKeyboardButton("➕ New Job", callback_data="newjob")])
@@ -466,8 +466,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data.startswith("missing:"):
         job_id = int(data.split(":")[1])
-        missing = await db.get_missing_materials(job_id)
-        job = await db.get_job(job_id)
+        missing = db.get_missing_materials(job_id)
+        job = db.get_job(job_id)
         if not missing:
             await query.edit_message_text(f"✅ Nothing missing on *{job['name']}*", parse_mode=ParseMode.MARKDOWN)
             return
@@ -480,8 +480,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data.startswith("order:"):
         mat_id = int(data.split(":")[1])
-        ok = await db.mark_ordered(mat_id)
-        mat = await db.get_material(mat_id)
+        ok = db.mark_ordered(mat_id)
+        mat = db.get_material(mat_id)
         if ok and mat:
             await query.answer(f"Marked {mat['name']} as ordered")
             await show_job(update, context, mat["job_id"])
@@ -489,8 +489,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data.startswith("recv:"):
         mat_id = int(data.split(":")[1])
-        ok = await db.mark_received(mat_id)
-        mat = await db.get_material(mat_id)
+        ok = db.mark_received(mat_id)
+        mat = db.get_material(mat_id)
         if ok and mat:
             await query.answer(f"Marked {mat['name']} as received")
             await show_job(update, context, mat["job_id"])
@@ -498,7 +498,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data.startswith("archive:"):
         job_id = int(data.split(":")[1])
-        await db.update_job(job_id, status="archived")
+        db.update_job(job_id, status="archived")
         await query.edit_message_text("Job archived.")
         return
 
@@ -536,7 +536,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Handle waiting states
     waiting = context.user_data.get("waiting")
     if waiting == "job_name":
-        job_id = await db.create_job(text, created_by=user.id)
+        job_id = db.create_job(text, created_by=user.id)
         context.user_data.pop("waiting", None)
         await update.message.reply_text(
             f"✅ Created *{text}* (ID {job_id})",
@@ -556,7 +556,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         # Simple parse: try to extract qty + unit + name
         name, qty, unit = parse_material_line(text)
-        mat_id = await db.add_material(
+        mat_id = db.add_material(
             job_id=job_id,
             name=name,
             quantity_needed=qty,
@@ -576,7 +576,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("waiting", None)
         context.user_data.pop("edit_job", None)
         if job_id:
-            await db.update_job(job_id, name=text)
+            db.update_job(job_id, name=text)
             await update.message.reply_text(f"✅ Job renamed to *{text}*", parse_mode=ParseMode.MARKDOWN)
             await show_job(update, context, job_id)
         return
@@ -606,8 +606,8 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if context.user_data.get("waiting") == "search":
         context.user_data.pop("waiting", None)
         # Search jobs and materials
-        jobs = await db.search_jobs(text)
-        mats = await db.search_materials(text)
+        jobs = db.search_jobs(text)
+        mats = db.search_materials(text)
         reply = f"*Search results for* _{text}_\n\n"
         if jobs:
             reply += "*Jobs:*\n"
@@ -624,7 +624,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ---- Natural Language via LLM ----
-    jobs = await db.list_jobs("active", limit=20)
+    jobs = db.list_jobs("active", limit=20)
     parsed = await parse_with_llm(text, jobs)
 
     if parsed and parsed.get("action") != "none":
@@ -632,7 +632,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             if action == "create_job":
                 name = parsed.get("job_name") or text
-                job_id = await db.create_job(name, created_by=user.id)
+                job_id = db.create_job(name, created_by=user.id)
                 await update.message.reply_text(f"✅ Created job *{name}* (ID {job_id})", parse_mode=ParseMode.MARKDOWN)
                 await show_job(update, context, job_id)
                 return
@@ -655,7 +655,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 qty = parsed.get("quantity") or 0
                 unit = parsed.get("unit") or "pcs"
                 notes = parsed.get("notes") or ""
-                await db.add_material(job_id, name, qty, unit, notes, user.id)
+                db.add_material(job_id, name, qty, unit, notes, user.id)
                 await update.message.reply_text(
                     f"✅ Added *{name}* ({qty} {unit}) to the job.",
                     parse_mode=ParseMode.MARKDOWN
@@ -668,7 +668,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 job_id = parsed.get("job_id")
                 job_name = parsed.get("job_name")
                 # Find material
-                candidates = await db.search_materials(mat_name or "")
+                candidates = db.search_materials(mat_name or "")
                 if job_id:
                     candidates = [c for c in candidates if c["job_id"] == job_id]
                 elif job_name:
@@ -680,10 +680,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 # Take best match (first)
                 mat = candidates[0]
                 if action == "mark_ordered":
-                    await db.mark_ordered(mat["id"], parsed.get("quantity"))
+                    db.mark_ordered(mat["id"], parsed.get("quantity"))
                     await update.message.reply_text(f"🟡 Marked *{mat['name']}* as ordered.", parse_mode=ParseMode.MARKDOWN)
                 else:
-                    await db.mark_received(mat["id"], parsed.get("quantity"))
+                    db.mark_received(mat["id"], parsed.get("quantity"))
                     await update.message.reply_text(f"🟢 Marked *{mat['name']}* as received.", parse_mode=ParseMode.MARKDOWN)
                 await show_job(update, context, mat["job_id"])
                 return
@@ -748,7 +748,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     file_id = photo.file_id
     file_unique_id = photo.file_unique_id
 
-    await db.add_job_file(
+    db.add_job_file(
         job_id=job_id,
         file_type="photo",
         telegram_file_id=file_id,
@@ -756,7 +756,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         caption=caption,
         added_by=user.id,
     )
-    job = await db.get_job(job_id)
+    job = db.get_job(job_id)
     await update.message.reply_text(
         f"📷 Photo saved to *{job['name']}*\n"
         f"{caption if caption else '(no caption)'}",
@@ -779,7 +779,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     doc = update.message.document
     caption = update.message.caption or doc.file_name or ""
-    await db.add_job_file(
+    db.add_job_file(
         job_id=job_id,
         file_type="document",
         telegram_file_id=doc.file_id,
@@ -789,7 +789,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         file_size=doc.file_size,
         added_by=user.id,
     )
-    job = await db.get_job(job_id)
+    job = db.get_job(job_id)
     await update.message.reply_text(
         f"📄 Document saved to *{job['name']}*\n"
         f"{caption}",
@@ -799,8 +799,8 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def show_photos_list(update: Update, context: ContextTypes.DEFAULT_TYPE, job_id: int):
     """Show chronological list of photos/plans for a job."""
-    job = await db.get_job(job_id)
-    files = await db.list_job_files(job_id)
+    job = db.get_job(job_id)
+    files = db.list_job_files(job_id)
     if not files:
         text = f"No photos or plans yet for *{job['name']}*.\n\nSend a photo or PDF while this job is open to add one."
         buttons = [[InlineKeyboardButton("« Back to Job", callback_data=f"job:{job_id}")]]
@@ -828,14 +828,14 @@ async def show_photos_list(update: Update, context: ContextTypes.DEFAULT_TYPE, j
 
 async def show_slideshow(update: Update, context: ContextTypes.DEFAULT_TYPE, job_id: int, index: int):
     """Show one photo/plan at a time with next/prev navigation."""
-    files = await db.list_job_files(job_id)
+    files = db.list_job_files(job_id)
     if not files:
         await update.callback_query.answer("No files for this job.")
         return
 
     index = max(0, min(index, len(files) - 1))
     f = files[index]
-    job = await db.get_job(job_id)
+    job = db.get_job(job_id)
 
     caption = f"📁 {job['name']}  ({index+1}/{len(files)})\n"
     caption += f"Added: {f['created_at'][:16].replace('T', ' ')}\n"
@@ -884,7 +884,7 @@ async def adduser_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await check_access(update):
         return
     user = update.effective_user
-    if not await db.is_admin(user.id):
+    if not db.is_admin(user.id):
         await update.message.reply_text("⛔ Only admins can add users.")
         return
 
@@ -903,7 +903,7 @@ async def adduser_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # Upsert them as a regular user
-    await db.upsert_user(new_id, role="user")
+    db.upsert_user(new_id, role="user")
     await update.message.reply_text(f"✅ User `{new_id}` has been added and can now use the bot.", parse_mode=ParseMode.MARKDOWN)
 
 
@@ -911,7 +911,7 @@ async def removeuser_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await check_access(update):
         return
     user = update.effective_user
-    if not await db.is_admin(user.id):
+    if not db.is_admin(user.id):
         await update.message.reply_text("⛔ Only admins can remove users.")
         return
 
@@ -929,7 +929,7 @@ async def removeuser_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("You can't remove yourself.")
         return
 
-    removed = await db.remove_user(target_id)
+    removed = db.remove_user(target_id)
     if removed:
         await update.message.reply_text(f"✅ User `{target_id}` has been removed.", parse_mode=ParseMode.MARKDOWN)
     else:
@@ -940,11 +940,11 @@ async def users_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await check_access(update):
         return
     user = update.effective_user
-    if not await db.is_admin(user.id):
+    if not db.is_admin(user.id):
         await update.message.reply_text("⛔ Only admins can list users.")
         return
 
-    users = await db.list_users()
+    users = db.list_users()
     if not users:
         await update.message.reply_text("No users yet.")
         return
@@ -980,15 +980,15 @@ def parse_material_line(text: str) -> tuple:
 # ---------- Main ----------
 
 async def post_init(application: Application):
-    await db.init_db()
+    db.init_db()
 
     # Optionally seed initial allowed users from environment
     if ALLOWED_USERS:
         for uid in ALLOWED_USERS:
-            await db.upsert_user(uid, role="user")
+            db.upsert_user(uid, role="user")
         # If ADMIN_IDS given, promote them
         for aid in ADMIN_IDS:
-            await db.set_user_role(aid, "admin")
+            db.set_user_role(aid, "admin")
         logger.info(f"Seeded {len(ALLOWED_USERS)} users from environment")
 
     await application.bot.set_my_commands([
